@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snösprutning – vattenuttag</title>
+<style>
+  :root {
+    --bg: #f3f6f9; --card: #fff; --ink: #14212e; --muted: #5d6b7a; --line: #d8e0e8;
+    --accent: #1f8a3b; --accent-bg: #e3f4e8; --ok: #1f8a3b; --warn: #d98a00; --bad: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1720; --card: #18232f; --ink: #e9eff5; --muted: #93a3b3; --line: #2b3a49;
+            --accent: #4cc16b; --accent-bg: #1c3a28; --ok: #4cc16b; --warn: #f0b429; --bad: #ff6b6b; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
+  main { max-width: 760px; margin: 0 auto; padding: 12px 12px 40px; }
+  h1 { font-size: 20px; margin: 8px 0 12px; }
+  h2 { font-size: 15px; margin: 0 0 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+
+  /* Summary */
+  #summary { position: sticky; top: 0; z-index: 5; border-width: 2px; }
+  #summary.ok { border-color: var(--ok); } #summary.warn { border-color: var(--warn); } #summary.bad { border-color: var(--bad); }
+  .big { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .big .num { font-size: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .big .of { color: var(--muted); font-size: 18px; }
+  .status { font-weight: 700; margin-left: auto; padding: 4px 10px; border-radius: 999px; color: #fff; }
+  .ok .status { background: var(--ok); } .warn .status { background: var(--warn); } .bad .status { background: var(--bad); }
+  .bar { height: 14px; background: var(--line); border-radius: 7px; overflow: hidden; margin: 8px 0; }
+  .bar > div { height: 100%; width: 0; background: var(--ok); transition: width .2s; }
+  .warn .bar > div { background: var(--warn); } .bad .bar > div { background: var(--bad); }
+  .sub { color: var(--muted); font-size: 14px; }
+  .sub b { color: var(--ink); }
+  .next { margin-top: 6px; font-size: 14px; }
+  .wxline { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .wxline #temp { font-size: 18px; color: var(--ink); }
+  .next.bad { color: var(--bad); font-weight: 600; }
+
+  /* Time */
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  label.chk { display: flex; gap: 8px; align-items: center; cursor: pointer; }
+  select, input[type=time] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); }
+
+  /* Machines */
+  .machine { padding: 10px 0; border-top: 1px solid var(--line); }
+  .machine:first-of-type { border-top: 0; padding-top: 0; }
+  .mhead { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+  .mhead b { font-size: 17px; } .mhead .val { font-variant-numeric: tabular-nums; font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { position: relative; }
+  .chip input { position: absolute; opacity: 0; inset: 0; cursor: pointer; margin: 0; }
+  .chip span { display: block; padding: 8px 10px; min-width: 56px; text-align: center; border: 1px solid var(--line); border-radius: 8px; font-size: 14px; line-height: 1.2; }
+  .chip small { display: block; color: var(--muted); font-size: 11px; }
+  .chip input:checked + span { background: var(--accent-bg); border-color: var(--accent); font-weight: 700; }
+  .chip input:focus-visible + span { outline: 2px solid var(--accent); }
+
+  /* Lances */
+  .lance { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+  .lance .name { flex: 1; } .lance .name small { color: var(--muted); display: block; }
+  .stepper { display: flex; align-items: center; gap: 4px; }
+  .stepper button { width: 40px; height: 40px; font-size: 22px; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 8px; cursor: pointer; }
+  .stepper output { min-width: 28px; text-align: center; font-weight: 700; font-size: 18px; }
+
+  /* Limits table */
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  td, th { text-align: left; padding: 5px 4px; border-top: 1px solid var(--line); }
+  tr.active td { background: var(--accent-bg); font-weight: 700; }
+  input[type=text], input[type=password] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); flex: 1; min-width: 160px; }
+  .chip input:disabled { cursor: default; } .chip input:disabled + span { opacity: .65; }
+  button.reset:disabled { opacity: .5; }
+  button.reset { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>❄️ Snösprutning – vattenuttag</h1>
+
+  <section class="card" id="summary">
+    <div class="big">
+      <span class="num" id="usage">0</span><span class="of">l/s av <b id="limit">12</b> l/s</span>
+      <span class="status" id="status">OK</span>
+    </div>
+    <div class="bar"><div id="barfill"></div></div>
+    <div class="sub" id="detail"></div>
+    <div class="next" id="next"></div>
+    <div class="wxline sub">🌡️ <b id="temp">–</b> °C · <span id="wx">Hämtar väder…</span></div>
+  </section>
+
+  <section class="card">
+    <h2>Tid</h2>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="live" checked> Använd aktuell tid</label>
+      <span id="manual" class="row" hidden>
+        <select id="day">
+          <option value="1">Måndag</option><option value="2">Tisdag</option><option value="3">Onsdag</option>
+          <option value="4">Torsdag</option><option value="5">Fredag</option><option value="6">Lördag</option><option value="0">Söndag</option>
+        </select>
+        <input type="time" id="time" value="12:00">
+      </span>
+      <span class="sub" id="nowlabel"></span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Maskiner</h2>
+    <div id="machines"></div>
+  </section>
+
+  <section class="card">
+    <h2>Restriktioner</h2>
+    <table id="rules"></table>
+  </section>
+
+  <section class="card">
+    <h2>Delad status</h2>
+    <div class="sub" id="syncstatus">Ansluter…</div>
+    <div class="row" style="margin-top:8px">
+      <input id="code" type="password" inputmode="numeric" maxlength="6" placeholder="Kod (6 siffror) för att kunna ändra" autocomplete="off">
+      <button class="reset" id="unlock">Lås upp</button>
+      <button class="reset" id="logout" hidden>Logga ut</button>
+    </div>
+    <div class="sub" id="mode"></div>
+    <button class="reset" id="backshared" hidden style="margin-top:8px">🔴 Gå live – följ delad status</button>
+  </section>
+
+  <button class="reset" id="reset">Nollställ allt</button>
+</main>
+
+<script>
+(function () {
+  // ---------- Data (alla flöden i tiondels l/s för att undvika flyttalsfel) ----------
+  const MACHINE_COUNT = 4;
+  const CONFIGS = [
+    { id: "off",     label: "Av",        rate: 0 },
+    { id: "1",       label: "1",         rate: 13 },
+    { id: "2",       label: "2",         rate: 20 },
+    { id: "1+2",     label: "1+2",       rate: 33 },
+    { id: "2+3",     label: "2+3",       rate: 45 },
+    { id: "1+2+3",   label: "1+2+3",     rate: 54 },
+    { id: "2+3+4",   label: "2+3+4",     rate: 62 },
+    { id: "1+2+3+4", label: "1+2+3+4",   rate: 75 }
+  ];
+  const LANCE_CONFIGS = [
+    { id: "off", label: "Av",     rate: 0 },
+    { id: "1",   label: "Läge 1", rate: 7 },
+    { id: "2",   label: "Läge 2", rate: 17 }
+  ];
+
+  // Restriktioner. days: 'vard' (mån–fre) / 'helg' (lör–sön). Tider i hela timmar [från, till).
+  const RULES = [
+    { name: "Vardagar 05.00–08.00", days: "vard", from: 5,  to: 8,  max: 60 },
+    { name: "Vardagar 15.00–21.00", days: "vard", from: 15, to: 21, max: 80 },
+    { name: "Helger 08.00–21.00",   days: "helg", from: 8,  to: 21, max: 80 }
+  ];
+  const DEFAULT_MAX = 120;
+  const DAYNAMES = ["söndag","måndag","tisdag","onsdag","torsdag","fredag","lördag"];
+
+  // ---------- State ----------
+  const defaults = () => ({
+    live: true, day: 1, time: "12:00",
+    machines: Array(MACHINE_COUNT).fill("off"),
+    lance: "off"
+  });
+  let readOnly = false;              // sätts av synk-skriptet när man inte är inloggad
+  let state = defaults();
+  try { const s = JSON.parse(localStorage.getItem("snosprutning") || "null"); if (s) state = Object.assign(defaults(), s); } catch (e) {}
+  const save = () => { try { localStorage.setItem("snosprutning", JSON.stringify(state)); } catch (e) {} };
+
+  // ---------- Helpers ----------
+  const $ = id => document.getElementById(id);
+  const fmt = t => (t / 10).toFixed(1).replace(".", ",");
+  const fmtH = h => String(h).padStart(2, "0") + ".00";
+
+  function limitAt(dow, hour) {           // dow 0=sön..6=lör
+    const type = (dow === 0 || dow === 6) ? "helg" : "vard";
+    for (const r of RULES) if (r.days === type && hour >= r.from && hour < r.to) return r.max;
+    return DEFAULT_MAX;
+  }
+  function currentTime() {
+    if (state.live) { const d = new Date(); return { dow: d.getDay(), h: d.getHours(), m: d.getMinutes() }; }
+    const [h, m] = (state.time || "12:00").split(":").map(Number);
+    return { dow: Number(state.day), h, m: m || 0 };
+  }
+  function nextChange(dow, h) {            // första timme där gränsen skiljer sig
+    const cur = limitAt(dow, h);
+    for (let i = 1; i <= 168; i++) {
+      const hh = (h + i) % 24, dd = (dow + Math.floor((h + i) / 24)) % 7;
+      const l = limitAt(dd, hh);
+      if (l !== cur) {
+        const days = Math.floor((h + i) / 24);
+        const when = days === 0 ? "idag" : days === 1 ? "imorgon" : DAYNAMES[dd];
+        return { limit: l, at: fmtH(hh), when };
+      }
+    }
+    return null;
+  }
+  function usage() {
+    let sum = 0;
+    for (const id of state.machines) sum += CONFIGS.find(c => c.id === id).rate;
+    sum += (LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate;
+    return sum;
+  }
+
+  // ---------- Render ----------
+  function buildMachines() {
+    const box = $("machines");
+    box.innerHTML = "";
+    const addRow = (key, title, configs, cur, onPick) => {
+      const div = document.createElement("div");
+      div.className = "machine";
+      div.innerHTML = `<div class="mhead"><b>${title}</b><span class="val" id="mval-${key}"></span></div><div class="chips"></div>`;
+      const chips = div.querySelector(".chips");
+      configs.forEach(c => {
+        const lab = document.createElement("label");
+        lab.className = "chip";
+        lab.innerHTML = `<input type="radio" name="m-${key}" value="${c.id}"><span>${c.label}${c.rate ? `<small>${fmt(c.rate)} l/s</small>` : ""}</span>`;
+        lab.querySelector("input").checked = (c.id === cur);
+        lab.querySelector("input").disabled = readOnly;
+        lab.querySelector("input").addEventListener("change", () => { onPick(c.id); update(); notify(); });
+        chips.appendChild(lab);
+      });
+      box.appendChild(div);
+    };
+    state.machines.forEach((cur, i) => addRow("m" + i, `Grön Sufag Peak Silent ${i + 1}`, CONFIGS, cur, id => { state.machines[i] = id; }));
+    addRow("lance", "Lans", LANCE_CONFIGS, state.lance, id => { state.lance = id; });
+  }
+  function buildRules(active) {
+    const rows = [["Vardagar", "05.00–08.00", 60], ["Vardagar", "15.00–21.00", 80], ["Helger", "08.00–21.00", 80], ["Övriga tider", "", 120]];
+    $("rules").innerHTML = rows.map(r => `<tr class="${r[2] === active ? "active" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>max ${r[2] / 10} l/s</td></tr>`).join("");
+  }
+
+  function update() {
+    const t = currentTime();
+    const limit = limitAt(t.dow, t.h);
+    const use = usage();
+    const ratio = limit ? use / limit : 0;
+    const cls = use > limit ? "bad" : ratio >= 0.9 ? "warn" : "ok";
+
+    $("usage").textContent = fmt(use);
+    $("limit").textContent = fmt(limit);
+    const s = $("summary"); s.className = "card " + cls;
+    $("status").textContent = use > limit ? "ÖVER GRÄNSEN" : cls === "warn" ? "NÄRA GRÄNSEN" : "INOM GRÄNSEN";
+    $("barfill").style.width = Math.min(100, ratio * 100) + "%";
+    $("detail").innerHTML = use > limit
+      ? `Du ligger <b>${fmt(use - limit)} l/s över</b> – stäng av något.`
+      : `<b>${fmt(limit - use)} l/s</b> kvar till gränsen (${Math.round(ratio * 100)} % använt).`;
+
+    const nc = nextChange(t.dow, t.h);
+    const nx = $("next");
+    if (nc) {
+      const over = use > nc.limit;
+      nx.className = "next" + (over && use <= limit ? " bad" : "");
+      nx.textContent = `Kl ${nc.at} ${nc.when} ändras gränsen till ${fmt(nc.limit)} l/s` +
+        (over ? (use <= limit ? ` – då är du ${fmt(use - nc.limit)} l/s över!` : ` (du är över även då).`) : ` (du är inom gränsen då).`);
+    } else nx.textContent = "";
+
+    $("nowlabel").textContent = `${DAYNAMES[t.dow]} ${String(t.h).padStart(2, "0")}:${String(t.m).padStart(2, "0")} → gräns ${fmt(limit)} l/s`;
+    $("manual").hidden = state.live;
+    $("live").checked = state.live;
+    $("day").value = state.day; $("time").value = state.time;
+
+    state.machines.forEach((id, i) => { $("mval-m" + i).textContent = fmt(CONFIGS.find(c => c.id === id).rate) + " l/s"; });
+    $("mval-lance").textContent = fmt((LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate) + " l/s";
+    buildRules(limit);
+    save();
+  }
+
+  // ---------- Events ----------
+  $("live").onchange = e => { state.live = e.target.checked; update(); };
+  $("day").onchange = e => { state.day = Number(e.target.value); update(); };
+  $("time").oninput = e => { if (e.target.value) { state.time = e.target.value; update(); } };
+  $("reset").onclick = () => { if (readOnly) return; const live = state.live, day = state.day, time = state.time; state = defaults(); Object.assign(state, { live, day, time }); buildMachines(); update(); notify(); };
+
+  // ---------- Hooks för delad status (används av Firestore-skriptet längst ner) ----------
+  function notify() { if (window.__snoPush) window.__snoPush(window.__sno.getShared()); }
+  window.__sno = {
+    setReadOnly: ro => { readOnly = ro; $("reset").disabled = ro; buildMachines(); },
+    getShared: () => ({ machines: state.machines.slice(), lance: state.lance }),
+    applyShared: s => {
+      if (!s || !Array.isArray(s.machines) || s.machines.length !== MACHINE_COUNT) return;
+      if (!s.machines.every(id => CONFIGS.some(c => c.id === id)) || !LANCE_CONFIGS.some(c => c.id === s.lance)) return;
+      if (JSON.stringify(s.machines) === JSON.stringify(state.machines) && s.lance === state.lance) return;
+      state.machines = s.machines.slice(); state.lance = s.lance;
+      buildMachines(); update();
+    }
+  };
+
+  // ---------- Väder (Open-Meteo, ingen API-nyckel) ----------
+  const LAT = 60.69, LON = 17.19;   // Hemlingbybacken, Gävle (ungefärligt) – justera vid behov
+  const f1 = x => x.toFixed(1).replace(".", ",").replace("-", "−");
+  function wetBulb(T, RH) {         // Stulls formel, °C
+    return T * Math.atan(0.151977 * Math.sqrt(RH + 8.313659)) + Math.atan(T + RH) - Math.atan(RH - 1.676331)
+         + 0.00391838 * Math.pow(RH, 1.5) * Math.atan(0.023101 * RH) - 4.686035;
+  }
+  async function loadWeather() {
+    try {
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&wind_speed_unit=ms&timezone=auto`);
+      if (!r.ok) throw new Error(r.status);
+      const c = (await r.json()).current;
+      $("temp").textContent = f1(c.temperature_2m);
+      $("wx").innerHTML = `våttemp <b>${f1(wetBulb(c.temperature_2m, c.relative_humidity_2m))} °C</b> · ${Math.round(c.relative_humidity_2m)} % fukt · ${f1(c.wind_speed_10m)} m/s · ${c.time.slice(11)}`;
+    } catch (e) {
+      $("wx").textContent = "Kunde inte hämta väder (ingen internetanslutning?).";
+    }
+  }
+  loadWeather(); setInterval(loadWeather, 600000);
+
+  buildMachines(); update();
+  setInterval(() => { if (state.live) update(); }, 30000);
+})();
+</script>
+
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+  import { getFirestore, doc, onSnapshot, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+  import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+
+  const firebaseConfig = {
+    apiKey: "AIzaSyC7ujJGyW3wyV9BLk_h-1q1zTMFHILPX-Q",
+    authDomain: "snosprutning.firebaseapp.com",
+    projectId: "snosprutning",
+    storageBucket: "snosprutning.firebasestorage.app",
+    messagingSenderId: "561174051450",
+    appId: "1:561174051450:web:8ce4578d594d8ff289d9c3"
+  };
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);
+  const auth = getAuth(app);
+
+  // Alla läser samma dokument. Bara den som loggat in (med den 6-siffriga koden) får skriva.
+  // Koden är lösenordet för detta delade konto i Firebase Authentication.
+  const WRITER_EMAIL = "crew@snosprutning.web.app";
+  const ref = doc(db, "state", "current");
+  const $ = id => document.getElementById(id);
+  const status = t => { $("syncstatus").textContent = t; };
+  const clock = () => new Date().toTimeString().slice(0, 5);
+  let docExists = null;
+  let localMode = false;     // utloggad och har ändrat något: ändringarna delas inte
+  let latestRemote = null;
+
+  function renderMode() {
+    const user = auth.currentUser;
+    $("code").hidden = $("unlock").hidden = !!user;
+    $("logout").hidden = !user;
+    $("backshared").hidden = !(localMode && !user);
+    $("mode").textContent = user ? "Inloggad – dina ändringar delas med alla direkt."
+      : localMode ? "Lokalt läge – dina ändringar delas inte och uppdateras inte av andra."
+      : "Du ser den delade statusen. Ändrar du något utan kod går du över till lokalt läge.";
+  }
+
+  window.__snoPush = s => {
+    if (!auth.currentUser) { localMode = true; renderMode(); return; }
+    setDoc(ref, { machines: s.machines, lance: s.lance, updatedAt: serverTimestamp() })
+      .catch(e => status("Kunde inte spara: " + e.code));
+  };
+
+  onAuthStateChanged(auth, user => {
+    if (user) { localMode = false; if (latestRemote) window.__sno.applyShared(latestRemote); }
+    renderMode();
+    if (user && docExists === false) window.__snoPush(window.__sno.getShared());
+  });
+
+  onSnapshot(ref, snap => {
+    if (snap.metadata.hasPendingWrites) return;          // vår egen ändring
+    docExists = snap.exists();
+    if (docExists) {
+      latestRemote = snap.data();
+      if (localMode && !auth.currentUser) { status("Live ✔ – ny delad status finns, men du är i lokalt läge."); return; }
+      window.__sno.applyShared(latestRemote); status("Live ✔ – senast synkad " + clock());
+    } else { status("Ingen delad status än."); if (auth.currentUser) window.__snoPush(window.__sno.getShared()); }
+  }, err => status("Fel: " + err.code));
+
+  $("backshared").onclick = () => { localMode = false; if (latestRemote) window.__sno.applyShared(latestRemote); renderMode(); status("Live ✔ – senast synkad " + clock()); };
+  renderMode();
+
+  async function login() {
+    const code = $("code").value.trim();
+    if (!/^\d{6}$/.test(code)) { $("mode").textContent = "Koden är 6 siffror."; return; }
+    try { await signInWithEmailAndPassword(auth, WRITER_EMAIL, code); $("code").value = ""; }
+    catch (e) {
+      $("mode").textContent = e.code === "auth/invalid-credential" ? "Fel kod."
+        : e.code === "auth/too-many-requests" ? "För många försök – vänta en stund."
+        : "Fel: " + e.code;
+    }
+  }
+  $("unlock").onclick = login;
+  $("code").onkeydown = e => { if (e.key === "Enter") login(); };
+  $("logout").onclick = () => signOut(auth);
+</script>
+</body>
+</html>
