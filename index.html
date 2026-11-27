@@ -36,6 +36,11 @@
   .next { margin-top: 6px; font-size: 14px; }
   .wxline { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
   .wxline #temp { font-size: 18px; color: var(--ink); }
+  .fc { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
+  .fc .h { flex: 0 0 auto; min-width: 62px; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 5px 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .fc .h b { display: block; font-size: 14px; }
+  .fc .h small { display: block; color: var(--muted); font-size: 11px; }
+  .fc .h.now { border-color: var(--accent); border-width: 2px; }
   .next.bad { color: var(--bad); font-weight: 600; }
 
   /* Time */
@@ -96,6 +101,9 @@
   <section class="card">
     <h2>Restriktioner</h2>
     <table id="rules"></table>
+    <h2 style="margin-top:14px">Väderprognos 24 timmar</h2>
+    <div class="fc" id="forecast"><span class="sub">Hämtar prognos…</span></div>
+    <div class="sub">Bokstäverna visar varifrån vinden kommer, pilen åt vilket håll den blåser.</div>
   </section>
 
   <section class="card">
@@ -297,13 +305,34 @@
     return T * Math.atan(0.151977 * Math.sqrt(RH + 8.313659)) + Math.atan(T + RH) - Math.atan(RH - 1.676331)
          + 0.00391838 * Math.pow(RH, 1.5) * Math.atan(0.023101 * RH) - 4.686035;
   }
+  // Grader = varifrån vinden kommer. Pilen visar åt vilket håll den blåser.
+  function windDir(deg) {
+    const names = ["N", "NO", "O", "SO", "S", "SV", "V", "NV"];
+    return `<span style="display:inline-block;transform:rotate(${Math.round(deg)}deg)">↓</span> ${names[Math.round(deg / 45) % 8]}`;
+  }
+  let forecast = [];
+  function renderForecast() {
+    const box = $("forecast");
+    if (!forecast.length) return;
+    box.innerHTML = forecast.map((f, i) =>
+      `<div class="h${i === 0 ? " now" : ""}"><b>${String(f.h).padStart(2, "0")}</b>` +
+      `<span>${f1(f.temp)}°</span><small>våt ${f1(wetBulb(f.temp, f.rh))}°</small><small>💨 ${f1(f.wind)} m/s</small><small>${windDir(f.dir)}</small></div>`
+    ).join("");
+  }
   async function loadWeather() {
     try {
-      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m,wind_speed_10m&wind_speed_unit=ms&timezone=auto`);
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&forecast_hours=24&wind_speed_unit=ms&timezone=auto`);
       if (!r.ok) throw new Error(r.status);
-      const c = (await r.json()).current;
+      const data = await r.json();
+      const c = data.current;
+      forecast = data.hourly.time.map((t, i) => ({
+        h: Number(t.slice(11, 13)), dow: new Date(t).getDay(),
+        temp: data.hourly.temperature_2m[i], rh: data.hourly.relative_humidity_2m[i],
+        wind: data.hourly.wind_speed_10m[i], dir: data.hourly.wind_direction_10m[i]
+      }));
+      renderForecast();
       $("temp").textContent = f1(c.temperature_2m);
-      $("wx").innerHTML = `våttemp <b>${f1(wetBulb(c.temperature_2m, c.relative_humidity_2m))} °C</b> · ${Math.round(c.relative_humidity_2m)} % fukt · ${f1(c.wind_speed_10m)} m/s · ${c.time.slice(11)}`;
+      $("wx").innerHTML = `våttemp <b>${f1(wetBulb(c.temperature_2m, c.relative_humidity_2m))} °C</b> · ${Math.round(c.relative_humidity_2m)} % fukt · ${f1(c.wind_speed_10m)} m/s ${windDir(c.wind_direction_10m)} · ${c.time.slice(11)}`;
     } catch (e) {
       $("wx").textContent = "Kunde inte hämta väder (ingen internetanslutning?).";
     }
