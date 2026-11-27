@@ -226,9 +226,12 @@
     state.machines.forEach((cur, i) => addRow("m" + i, `Grön Sufag Peak Silent ${i + 1}`, CONFIGS, cur, id => { state.machines[i] = id; }));
     addRow("lance", "Lans", LANCE_CONFIGS, state.lance, id => { state.lance = id; });
   }
-  function buildRules(active) {
+  function buildRules(dow, hour) {
     const rows = [["Vardagar", "05.00–08.00", 60], ["Vardagar", "15.00–21.00", 80], ["Helger", "08.00–21.00", 80], ["Övriga tider", "", 120]];
-    $("rules").innerHTML = rows.map(r => `<tr class="${r[2] === active ? "active" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>max ${r[2] / 10} l/s</td></tr>`).join("");
+    const type = (dow === 0 || dow === 6) ? "helg" : "vard";
+    let active = RULES.findIndex(r => r.days === type && hour >= r.from && hour < r.to);
+    if (active < 0) active = rows.length - 1;
+    $("rules").innerHTML = rows.map((r, i) => `<tr class="${i === active ? "active" : ""}"><td>${r[0]}</td><td>${r[1]}</td><td>max ${r[2] / 10} l/s</td></tr>`).join("");
   }
 
   function update() {
@@ -263,7 +266,7 @@
 
     state.machines.forEach((id, i) => { $("mval-m" + i).textContent = fmt(CONFIGS.find(c => c.id === id).rate) + " l/s"; });
     $("mval-lance").textContent = fmt((LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate) + " l/s";
-    buildRules(limit);
+    buildRules(t.dow, t.h);
     save();
   }
 
