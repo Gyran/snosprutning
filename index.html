@@ -89,21 +89,6 @@
   </section>
 
   <section class="card">
-    <h2>Tid</h2>
-    <div class="row">
-      <label class="chk"><input type="checkbox" id="live" checked> Använd aktuell tid</label>
-      <span id="manual" class="row" hidden>
-        <select id="day">
-          <option value="1">Måndag</option><option value="2">Tisdag</option><option value="3">Onsdag</option>
-          <option value="4">Torsdag</option><option value="5">Fredag</option><option value="6">Lördag</option><option value="0">Söndag</option>
-        </select>
-        <input type="time" id="time" value="12:00">
-      </span>
-      <span class="sub" id="nowlabel"></span>
-    </div>
-  </section>
-
-  <section class="card">
     <h2>Maskiner</h2>
     <div id="machines"></div>
   </section>
@@ -123,6 +108,21 @@
     </div>
     <div class="sub" id="mode"></div>
     <button class="reset" id="backshared" hidden style="margin-top:8px">🔴 Gå live – följ delad status</button>
+  </section>
+
+  <section class="card">
+    <h2>Tid</h2>
+    <div class="row">
+      <label class="chk"><input type="checkbox" id="live" checked> Använd aktuell tid</label>
+      <span id="manual" class="row" hidden>
+        <select id="day">
+          <option value="1">Måndag</option><option value="2">Tisdag</option><option value="3">Onsdag</option>
+          <option value="4">Torsdag</option><option value="5">Fredag</option><option value="6">Lördag</option><option value="0">Söndag</option>
+        </select>
+        <input type="time" id="time" value="12:00">
+      </span>
+      <span class="sub" id="nowlabel"></span>
+    </div>
   </section>
 
   <button class="reset" id="reset">Nollställ allt</button>
