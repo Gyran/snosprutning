@@ -36,11 +36,13 @@
   .next { margin-top: 6px; font-size: 14px; }
   .wxline { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
   .wxline #temp { font-size: 18px; color: var(--ink); }
-  .fc { display: flex; gap: 4px; overflow-x: auto; padding-bottom: 6px; }
-  .fc .h { flex: 0 0 auto; min-width: 62px; text-align: center; border: 1px solid var(--line); border-radius: 8px; padding: 5px 4px; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .fc .h b { display: block; font-size: 14px; }
-  .fc .h small { display: block; color: var(--muted); font-size: 11px; }
-  .fc .h.now { border-color: var(--accent); border-width: 2px; }
+  .fct { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .fct th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 4px; }
+  .fct td { padding: 7px 4px; border-top: 1px solid var(--line); white-space: nowrap; }
+  .fct td:first-child { padding-left: 8px; border-left: 4px solid transparent; }
+  .fct tr.now td { font-weight: 700; }
+  .fct tr.over { background: color-mix(in srgb, var(--bad) 16%, transparent); } .fct tr.over td:first-child { border-left-color: var(--bad); }
+  .fct td.fl { font-weight: 600; text-align: right; padding-right: 8px; }
   .next.bad { color: var(--bad); font-weight: 600; }
 
   /* Time */
@@ -72,7 +74,7 @@
   table { width: 100%; border-collapse: collapse; font-size: 14px; }
   td, th { text-align: left; padding: 5px 4px; border-top: 1px solid var(--line); }
   tr.active td { background: var(--accent-bg); font-weight: 700; }
-  input[type=text], input[type=password] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); flex: 1; min-width: 160px; }
+  input[type=text], input[type=password], input[type=number] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); flex: 1; min-width: 160px; }
   .chip input:disabled { cursor: default; } .chip input:disabled + span { opacity: .65; }
   button.reset:disabled { opacity: .5; }
   button.reset { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
@@ -101,9 +103,12 @@
   <section class="card">
     <h2>Restriktioner</h2>
     <table id="rules"></table>
-    <h2 style="margin-top:14px">Väderprognos 24 timmar</h2>
-    <div class="fc" id="forecast"><span class="sub">Hämtar prognos…</span></div>
+    <h2 style="margin-top:14px">Väderprognos</h2>
+    <div id="forecast"><span class="sub">Hämtar prognos…</span></div>
+    <button class="reset" id="fcmore" type="button" style="margin-top:8px">Visa alla 24 timmar</button>
     <div class="sub">Bokstäverna visar varifrån vinden kommer, pilen åt vilket håll den blåser.</div>
+
+    <div class="sub" id="fcnote" style="margin-top:6px"></div>
   </section>
 
   <section class="card">
@@ -275,6 +280,7 @@
     state.machines.forEach((id, i) => { $("mval-m" + i).textContent = fmt(CONFIGS.find(c => c.id === id).rate) + " l/s"; });
     $("mval-lance").textContent = fmt((LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate) + " l/s";
     buildRules(t.dow, t.h);
+    renderForecast();
     save();
   }
 
@@ -306,18 +312,29 @@
          + 0.00391838 * Math.pow(RH, 1.5) * Math.atan(0.023101 * RH) - 4.686035;
   }
   // Grader = varifrån vinden kommer. Pilen visar åt vilket håll den blåser.
+  const COMPASS = ["N", "NO", "O", "SO", "S", "SV", "V", "NV"];
+  const compass = deg => COMPASS[Math.round(deg / 45) % 8];
   function windDir(deg) {
-    const names = ["N", "NO", "O", "SO", "S", "SV", "V", "NV"];
-    return `<span style="display:inline-block;transform:rotate(${Math.round(deg)}deg)">↓</span> ${names[Math.round(deg / 45) % 8]}`;
+    return `<span style="display:inline-block;transform:rotate(${Math.round(deg)}deg)">↓</span> ${compass(deg)}`;
   }
+
   let forecast = [];
+  let showAll = false;
   function renderForecast() {
     const box = $("forecast");
     if (!forecast.length) return;
-    box.innerHTML = forecast.map((f, i) =>
-      `<div class="h${i === 0 ? " now" : ""}"><b>${String(f.h).padStart(2, "0")}</b>` +
-      `<span>${f1(f.temp)}°</span><small>våt ${f1(wetBulb(f.temp, f.rh))}°</small><small>💨 ${f1(f.wind)} m/s</small><small>${windDir(f.dir)}</small></div>`
-    ).join("");
+    const use = usage();
+    const rows = showAll ? forecast : forecast.slice(0, 12);
+    box.innerHTML = `<table class="fct"><thead><tr><th>Tid</th><th>Temp</th><th>Våt</th><th>Vind</th><th style="text-align:right">Max flöde</th></tr></thead><tbody>` +
+      rows.map((f, i) => {
+        const lim = limitAt(f.dow, f.h);
+        return `<tr class="${use > lim ? "over" : ""}${i === 0 ? " now" : ""}"><td>${String(f.h).padStart(2, "0")}</td><td>${f1(f.temp)}°</td><td>${f1(wetBulb(f.temp, f.rh))}°</td>` +
+          `<td>${f1(f.wind)} m/s ${windDir(f.dir)}</td><td class="fl">${fmt(lim)} l/s</td></tr>`;
+      }).join("") + `</tbody></table>`;
+    $("fcmore").textContent = showAll ? "Visa 12 timmar" : "Visa alla 24 timmar";
+    const over = forecast.filter(f => use > limitAt(f.dow, f.h)).length;
+    $("fcnote").textContent = `Max flöde = gränsen den timmen. Ditt uttag nu: ${fmt(use)} l/s` +
+      (over ? ` – över gränsen ${over} av ${forecast.length} timmar (röda rader).` : ` – inom gränsen hela perioden.`);
   }
   async function loadWeather() {
     try {
@@ -337,6 +354,7 @@
       $("wx").textContent = "Kunde inte hämta väder (ingen internetanslutning?).";
     }
   }
+  $("fcmore").onclick = () => { showAll = !showAll; renderForecast(); };
   loadWeather(); setInterval(loadWeather, 600000);
 
   buildMachines(); update();
