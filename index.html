@@ -96,6 +96,15 @@
   </section>
 
   <section class="card">
+    <h2>Kyltorn</h2>
+    <div class="row">
+      <span id="kyltorn">Kyltornet har inte kollats än.</span>
+      <button class="reset" id="kyltornbtn" type="button" style="margin-left:auto">🧊 Kollade nu</button>
+    </div>
+    <div class="sub" style="margin-top:6px">Kolla efter istappar. Är det istappar överallt: stäng av kyltornet, låt isen smälta och starta igen.</div>
+  </section>
+
+  <section class="card">
     <h2>Maskiner</h2>
     <div id="machines"></div>
   </section>
@@ -139,6 +148,10 @@
   </section>
 
   <button class="reset" id="reset">Nollställ allt</button>
+
+  <p class="sub" style="margin-top:18px;text-align:center">
+    <a href="https://www.facebook.com/groups/684952918339725" target="_blank" rel="noopener" style="color:var(--ink);font-weight:600">Snösprutning Hemlingbybacken</a> på Facebook
+  </p>
 </main>
 
 <script>
@@ -174,7 +187,8 @@
   const defaults = () => ({
     live: true, day: 1, time: "12:00",
     machines: Array(MACHINE_COUNT).fill("off"),
-    lance: "off"
+    lance: "off",
+    kyltornAt: null                  // ms sedan epoch, när kyltornet senast kollades efter istappar
   });
   let readOnly = false;              // sätts av synk-skriptet när man inte är inloggad
   let state = defaults();
@@ -281,25 +295,39 @@
     $("mval-lance").textContent = fmt((LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate) + " l/s";
     buildRules(t.dow, t.h);
     renderForecast();
+    renderKyltorn();
     save();
+  }
+  function renderKyltorn() {
+    const at = state.kyltornAt;
+    $("kyltornbtn").disabled = readOnly;
+    if (!at) { $("kyltorn").textContent = "Kyltornet har inte kollats än."; return; }
+    const d = new Date(at), now = new Date();
+    const hm = d.toTimeString().slice(0, 5);
+    const day = d.toDateString() === now.toDateString() ? "" : ` (${DAYNAMES[d.getDay()]} ${d.getDate()}/${d.getMonth() + 1})`;
+    const min = Math.max(0, Math.round((now - d) / 60000));
+    const ago = min < 60 ? `${min} min sedan` : `${Math.floor(min / 60)} h ${min % 60} min sedan`;
+    $("kyltorn").innerHTML = `Kyltornet kollades kl <b>${hm}</b>${day} – ${ago}`;
   }
 
   // ---------- Events ----------
   $("live").onchange = e => { state.live = e.target.checked; update(); };
   $("day").onchange = e => { state.day = Number(e.target.value); update(); };
   $("time").oninput = e => { if (e.target.value) { state.time = e.target.value; update(); } };
-  $("reset").onclick = () => { if (readOnly) return; const live = state.live, day = state.day, time = state.time; state = defaults(); Object.assign(state, { live, day, time }); buildMachines(); update(); notify(); };
+  $("kyltornbtn").onclick = () => { if (readOnly) return; state.kyltornAt = Date.now(); update(); notify(); };
+  $("reset").onclick = () => { if (readOnly) return; const live = state.live, day = state.day, time = state.time; state = defaults(); Object.assign(state, { live, day, time, kyltornAt: state.kyltornAt }); buildMachines(); update(); notify(); };
 
   // ---------- Hooks för delad status (används av Firestore-skriptet längst ner) ----------
   function notify() { if (window.__snoPush) window.__snoPush(window.__sno.getShared()); }
   window.__sno = {
-    setReadOnly: ro => { readOnly = ro; $("reset").disabled = ro; buildMachines(); },
-    getShared: () => ({ machines: state.machines.slice(), lance: state.lance }),
+    setReadOnly: ro => { readOnly = ro; $("reset").disabled = ro; buildMachines(); renderKyltorn(); },
+    getShared: () => ({ machines: state.machines.slice(), lance: state.lance, kyltornAt: state.kyltornAt }),
     applyShared: s => {
       if (!s || !Array.isArray(s.machines) || s.machines.length !== MACHINE_COUNT) return;
       if (!s.machines.every(id => CONFIGS.some(c => c.id === id)) || !LANCE_CONFIGS.some(c => c.id === s.lance)) return;
-      if (JSON.stringify(s.machines) === JSON.stringify(state.machines) && s.lance === state.lance) return;
-      state.machines = s.machines.slice(); state.lance = s.lance;
+      const kt = typeof s.kyltornAt === "number" ? s.kyltornAt : state.kyltornAt;
+      if (JSON.stringify(s.machines) === JSON.stringify(state.machines) && s.lance === state.lance && kt === state.kyltornAt) return;
+      state.machines = s.machines.slice(); state.lance = s.lance; state.kyltornAt = kt;
       buildMachines(); update();
     }
   };
@@ -402,7 +430,7 @@
 
   window.__snoPush = s => {
     if (!auth.currentUser) { localMode = true; renderMode(); return; }
-    setDoc(ref, { machines: s.machines, lance: s.lance, updatedAt: serverTimestamp() })
+    setDoc(ref, { machines: s.machines, lance: s.lance, kyltornAt: s.kyltornAt ?? null, updatedAt: serverTimestamp() })
       .catch(e => status("Kunde inte spara: " + e.code));
   };
 
