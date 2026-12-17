@@ -7,11 +7,11 @@
 <style>
   :root {
     --bg: #f3f6f9; --card: #fff; --ink: #14212e; --muted: #5d6b7a; --line: #d8e0e8;
-    --accent: #1f8a3b; --accent-bg: #e3f4e8; --ok: #1f8a3b; --warn: #d98a00; --bad: #c62828;
+    --accent: #1f8a3b; --accent-bg: #e3f4e8; --ok: #1f8a3b; --warn: #d98a00; --bad: #c62828; --ice: #1f6fb2;
   }
   @media (prefers-color-scheme: dark) {
     :root { --bg: #0f1720; --card: #18232f; --ink: #e9eff5; --muted: #93a3b3; --line: #2b3a49;
-            --accent: #4cc16b; --accent-bg: #1c3a28; --ok: #4cc16b; --warn: #f0b429; --bad: #ff6b6b; }
+            --accent: #4cc16b; --accent-bg: #1c3a28; --ok: #4cc16b; --warn: #f0b429; --bad: #ff6b6b; --ice: #6cc4ff; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background: var(--bg); color: var(--ink); }
@@ -77,6 +77,17 @@
   input[type=text], input[type=password], input[type=number] { font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); flex: 1; min-width: 160px; }
   .chip input:disabled { cursor: default; } .chip input:disabled + span { opacity: .65; }
   button.reset:disabled { opacity: .5; }
+  /* Snöläge */
+  .pill { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; color: #fff; margin-left: auto; }
+  .pill.bad { background: var(--bad); } .pill.warn { background: var(--warn); } .pill.ok { background: var(--ok); } .pill.ice { background: var(--ice); }
+  .scalewrap { position: relative; margin: 10px 0 2px; }
+  .scale { display: flex; height: 10px; border-radius: 5px; overflow: hidden; }
+  .scalewrap > b { position: absolute; top: -5px; width: 4px; height: 20px; background: var(--ink); border-radius: 2px; transform: translateX(-2px); }
+  .scalelab { display: flex; font-size: 11px; color: var(--muted); } .scalelab span { text-align: center; }
+  #snowchart svg { display: block; margin-top: 10px; max-width: 480px; } #snowchart text { fill: var(--muted); font-size: 11px; }
+  .msteps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .msteps span { font-size: 13px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .msteps .hi { border-color: var(--warn); } .msteps .eq { border-color: var(--ok); }
   button.reset { font: inherit; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); cursor: pointer; }
 </style>
 </head>
@@ -93,6 +104,25 @@
     <div class="sub" id="detail"></div>
     <div class="next" id="next"></div>
     <div class="wxline sub">🌡️ <b id="temp">–</b> °C · <span id="wx">Hämtar väder…</span></div>
+  </section>
+
+  <section class="card" id="snow">
+    <h2>Snöläge</h2>
+    <div class="big">
+      <span class="num" id="wbnow">–</span><span class="of">°C våttemp</span>
+      <span class="pill" id="snowcat" hidden></span>
+    </div>
+    <div class="scalewrap">
+      <div class="scale"><i style="flex:1.5;background:#c62828"></i><i style="flex:3;background:#d98a00"></i><i style="flex:3;background:#1f8a3b"></i><i style="flex:4.5;background:#1f6fb2"></i></div>
+      <b id="scalemark" hidden></b>
+    </div>
+    <div class="scalelab"><span style="flex:1.5">0</span><span style="flex:3">−1,5</span><span style="flex:3">−4,5</span><span style="flex:4.5">−7,5 → −12</span></div>
+    <div class="next" id="snowrec">Hämtar väder…</div>
+    <div class="msteps" id="snowmach"></div>
+    <div class="sub" id="snowflow" style="margin-top:6px"></div>
+    <div id="snowchart"></div>
+    <div class="sub" id="snownext" style="margin-top:4px"></div>
+    <div class="sub" style="margin-top:8px">Våttemp från prognosen. Maskinens egen display mäter på plats och gäller före den här. Stegen är Sufags fabrikstabell (snökvalitet 5, vatten ≤ 2 °C). Varmare vatten flyttar varje steg 0,5 °C kallare per grad.</div>
   </section>
 
   <section class="card">
@@ -295,6 +325,7 @@
     $("mval-lance").textContent = fmt((LANCE_CONFIGS.find(c => c.id === state.lance) || LANCE_CONFIGS[0]).rate) + " l/s";
     buildRules(t.dow, t.h);
     renderForecast();
+    renderSnow();
     renderKyltorn();
     save();
   }
@@ -335,9 +366,72 @@
   // ---------- Väder (Open-Meteo, ingen API-nyckel) ----------
   const LAT = 60.69, LON = 17.19;   // Hemlingbybacken, Gävle (ungefärligt) – justera vid behov
   const f1 = x => x.toFixed(1).replace(".", ",").replace("-", "−");
-  function wetBulb(T, RH) {         // Stulls formel, °C
-    return T * Math.atan(0.151977 * Math.sqrt(RH + 8.313659)) + Math.atan(T + RH) - Math.atan(RH - 1.676331)
-         + 0.00391838 * Math.pow(RH, 1.5) * Math.atan(0.023101 * RH) - 4.686035;
+  // Våttemp via psykrometerformeln (WMO), löst med bisektion. Stulls formel låg 0,4–0,7 °C för kallt
+  // vid minusgrader – ibland ett helt Sufag-steg fel.
+  function wetBulb(T, RH, P) {
+    P = P || 1000;                                                // hPa
+    const es = t => 6.112 * Math.exp(17.62 * t / (243.12 + t));   // mättnadstryck över vatten
+    const e = RH / 100 * es(T);
+    let lo = T - 40, hi = T;
+    for (let i = 0; i < 40; i++) {
+      const m = (lo + hi) / 2;
+      if (es(m) - 6.53e-4 * (1 + 0.000944 * m) * P * (T - m) - e < 0) lo = m; else hi = m;
+    }
+    return (lo + hi) / 2;
+  }
+
+  // Sufags fabrikstabell "C. POWER 06" (manual Automatic control system STF, 01/2013, s. 36):
+  // steget slås på när våttemp når värdet, och av igen 0,5 °C varmare. Samma ringföljd som maskinerna här.
+  const SUFAG_STEPS = [[-1.5, "1"], [-2.9, "2"], [-4.5, "1+2"], [-6.0, "2+3"], [-7.5, "1+2+3"], [-9.0, "2+3+4"], [-11.0, "1+2+3+4"]];
+  const recStep = wb => { let id = "off"; for (const [t, s] of SUFAG_STEPS) if (wb <= t) id = s; return id; };
+  const stepIdx = id => CONFIGS.findIndex(c => c.id === id);
+  const stepLabel = id => id === "off" ? "av" : id;
+  function snowCat(wb) {
+    return wb > -1.5 ? ["För varmt", "bad"] : wb > -4.5 ? ["Marginellt", "warn"] : wb > -7.5 ? ["Bra", "ok"] : ["Torr snö", "ice"];
+  }
+
+  let nowWb = null;
+  function renderSnow() {
+    if (nowWb === null) return;
+    const wb = nowWb, rec = recStep(wb), cat = snowCat(wb), ri = stepIdx(rec);
+    $("wbnow").textContent = f1(wb);
+    const pill = $("snowcat"); pill.hidden = false; pill.textContent = cat[0]; pill.className = "pill " + cat[1];
+    const mk = $("scalemark"); mk.hidden = false; mk.style.left = Math.max(0, Math.min(100, -wb / 12 * 100)) + "%";
+    $("snowrec").innerHTML = rec === "off"
+      ? `Sufag startar först vid <b>−1,5 °C</b> våttemp – ${f1(wb + 1.5).replace("−", "")} °C kallare behövs.`
+      : `Högsta steg för rätt snö nu: <b>${rec}</b>. Högre steg ger blötare snö.`;
+
+    $("snowmach").innerHTML = state.machines.map((id, i) => {
+      const d = stepIdx(id) - ri;
+      const cls = id === "off" ? "" : d > 0 ? "hi" : d === 0 ? "eq" : "";
+      const txt = id === "off" ? "av" : d > 0 ? `${id} – för högt` : d === 0 ? `${id} ✓` : `${id} – kan gå upp`;
+      return `<span class="${cls}">M${i + 1}: ${txt}</span>`;
+    }).join("");
+
+    const t = currentTime(), lim = limitAt(t.dow, t.h);
+    const all = CONFIGS[ri].rate * MACHINE_COUNT;
+    $("snowflow").innerHTML = rec === "off" ? "" : `Alla ${MACHINE_COUNT} på ${rec} = <b>${fmt(all)} l/s</b>` +
+      (all > lim ? ` – över gränsen ${fmt(lim)} l/s, alla ryms inte.` : ` – ryms inom ${fmt(lim)} l/s.`);
+
+    if (!forecast.length) return;
+    const pts = forecast.map(f => f.wb);
+    let next = null;
+    for (let i = 1; i < forecast.length; i++) if (recStep(pts[i]) !== rec) { next = forecast[i]; break; }
+    const mi = pts.indexOf(Math.min(...pts));
+    $("snownext").innerHTML = (next
+      ? `Kl ${fmtH(next.h)} ${stepIdx(recStep(next.wb)) > ri ? "kallare" : "varmare"}: ${f1(next.wb)}° → steg <b>${stepLabel(recStep(next.wb))}</b>. `
+      : `Samma steg hela prognosen. `) + `Kallast kl ${fmtH(forecast[mi].h)}: ${f1(pts[mi])}°.`;
+
+    // Diagram: våttemp per timme med Sufags stegtrösklar som streckade linjer
+    const W = 360, H = 120, L = 6, R = 44, B = 16;
+    const ymax = Math.ceil(Math.max(...pts, wb) + 0.5), ymin = Math.floor(Math.min(...pts, wb) - 0.5);
+    const x = i => L + i / (forecast.length - 1) * (W - L - R), y = v => (ymax - v) / (ymax - ymin) * (H - B);
+    const lines = [[-1.5, "start"], ...SUFAG_STEPS.slice(1)].filter(s => s[0] < ymax && s[0] > ymin).map(([v, s]) =>
+      `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--muted)" stroke-opacity=".6" stroke-dasharray="4 4"/><text x="${W - R + 4}" y="${y(v) + 4}">${s === "start" ? "start" : "→ " + s}</text>`).join("");
+    const xl = forecast.map((f, i) => i % 3 === 0 ? `<text x="${x(i)}" y="${H}" text-anchor="${i ? "middle" : "start"}">${String(f.h).padStart(2, "0")}</text>` : "").join("");
+    $("snowchart").innerHTML = `<svg viewBox="0 0 ${W} ${H + 2}" width="100%" role="img" aria-label="Våttemp kommande timmar">
+      ${lines}${xl}<polyline points="${pts.map((v, i) => x(i).toFixed(1) + "," + y(v).toFixed(1)).join(" ")}" fill="none" stroke="var(--ice)" stroke-width="2.5"/>
+      <circle cx="${x(0)}" cy="${y(pts[0])}" r="5" fill="var(--ink)"/></svg>`;
   }
   // Grader = varifrån vinden kommer. Pilen visar åt vilket håll den blåser.
   const COMPASS = ["N", "NO", "O", "SO", "S", "SV", "V", "NV"];
@@ -356,7 +450,7 @@
     box.innerHTML = `<table class="fct"><thead><tr><th>Tid</th><th>Temp</th><th>Våt</th><th>Vind</th><th style="text-align:right">Max flöde</th></tr></thead><tbody>` +
       rows.map((f, i) => {
         const lim = limitAt(f.dow, f.h);
-        return `<tr class="${use > lim ? "over" : ""}${i === 0 ? " now" : ""}"><td>${String(f.h).padStart(2, "0")}</td><td>${f1(f.temp)}°</td><td>${f1(wetBulb(f.temp, f.rh))}°</td>` +
+        return `<tr class="${use > lim ? "over" : ""}${i === 0 ? " now" : ""}"><td>${String(f.h).padStart(2, "0")}</td><td>${f1(f.temp)}°</td><td>${f1(f.wb)}°</td>` +
           `<td>${f1(f.wind)} m/s ${windDir(f.dir)}</td><td class="fl">${fmt(lim)} l/s</td></tr>`;
       }).join("") + `</tbody></table>`;
     $("fcmore").textContent = showAll ? "Visa 12 timmar" : "Visa alla 24 timmar";
@@ -366,18 +460,20 @@
   }
   async function loadWeather() {
     try {
-      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&forecast_hours=24&wind_speed_unit=ms&timezone=auto`);
+      const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${LAT}&longitude=${LON}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,surface_pressure&forecast_hours=24&wind_speed_unit=ms&timezone=auto`);
       if (!r.ok) throw new Error(r.status);
       const data = await r.json();
       const c = data.current;
       forecast = data.hourly.time.map((t, i) => ({
         h: Number(t.slice(11, 13)), dow: new Date(t).getDay(),
         temp: data.hourly.temperature_2m[i], rh: data.hourly.relative_humidity_2m[i],
-        wind: data.hourly.wind_speed_10m[i], dir: data.hourly.wind_direction_10m[i]
+        wind: data.hourly.wind_speed_10m[i], dir: data.hourly.wind_direction_10m[i],
+        wb: wetBulb(data.hourly.temperature_2m[i], data.hourly.relative_humidity_2m[i], data.hourly.surface_pressure[i])
       }));
-      renderForecast();
+      nowWb = wetBulb(c.temperature_2m, c.relative_humidity_2m, c.surface_pressure);
+      renderForecast(); renderSnow();
       $("temp").textContent = f1(c.temperature_2m);
-      $("wx").innerHTML = `våttemp <b>${f1(wetBulb(c.temperature_2m, c.relative_humidity_2m))} °C</b> · ${Math.round(c.relative_humidity_2m)} % fukt · ${f1(c.wind_speed_10m)} m/s ${windDir(c.wind_direction_10m)} · ${c.time.slice(11)}`;
+      $("wx").innerHTML = `våttemp <b>${f1(nowWb)} °C</b> · ${Math.round(c.relative_humidity_2m)} % fukt · ${f1(c.wind_speed_10m)} m/s ${windDir(c.wind_direction_10m)} · ${c.time.slice(11)}`;
     } catch (e) {
       $("wx").textContent = "Kunde inte hämta väder (ingen internetanslutning?).";
     }
